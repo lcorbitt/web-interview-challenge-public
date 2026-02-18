@@ -45,7 +45,7 @@ export type ClientMessage =
 /**
  * Connection Status
  */
-export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected';
+export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected' | 'failed';
 
 /**
  * API Error Response
@@ -61,7 +61,8 @@ export interface ApiError {
  */
 export interface UseTaskSocketReturn {
   status: ConnectionStatus;
-  lastMessage: ServerMessage | null;
+  messageQueue: ServerMessage[];
   sendMessage: (message: ClientMessage) => void;
   reconnect: () => void;
+  clearMessages: () => void;
 }

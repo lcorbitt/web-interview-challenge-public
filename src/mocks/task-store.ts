@@ -197,7 +197,7 @@ export function getTaskStore(): TaskStore {
       return () => subscribers.delete(id);
     },
 
-    handleClientMessage(message, sendToClient) {
+    handleClientMessage(message, _sendToClient) {
       // Handle subscription messages from client
       // The actual filtering is handled in subscribe()
       console.log('[MockWS] Client message:', message);

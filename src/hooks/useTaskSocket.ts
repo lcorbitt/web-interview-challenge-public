@@ -1,47 +1,96 @@
-import type { UseTaskSocketReturn } from '../types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ClientMessage, ConnectionStatus, ServerMessage, UseTaskSocketReturn } from '../types';
 
-/**
- * useTaskSocket Hook
- *
- * Requirements:
- * 1. Connect to WebSocket at ws://localhost:5173/ws/tasks
- * 2. Track connection status: 'connecting' | 'connected' | 'disconnected'
- * 3. Auto-reconnect on disconnect (with exponential backoff)
- * 4. Clean up connection on unmount
- * 5. Parse incoming JSON messages
- * 6. Expose sendMessage function for client→server messages
- *
- * WebSocket URL: ws://localhost:5173/ws/tasks
- *
- * Message Types (see src/types.ts):
- * - Server sends: CONNECTION_ACK, TASK_UPDATED, TASK_CREATED, TASK_DELETED
- * - Client sends: SUBSCRIBE, UNSUBSCRIBE
- *
- * Expected Return:
- * {
- *   status: 'connecting' | 'connected' | 'disconnected',
- *   lastMessage: ServerMessage | null,
- *   sendMessage: (message: ClientMessage) => void,
- *   reconnect: () => void,
- * }
- *
- * Hints:
- * - Use useRef for WebSocket instance (doesn't trigger re-render)
- * - Use useCallback for sendMessage to keep stable reference
- * - Exponential backoff: delay = min(1000 * 2^attempt, 30000)
- * - Remember to close WebSocket in cleanup function
- */
+const WS_URL = 'ws://localhost:5173/ws/tasks';
+const MAX_RECONNECT_DELAY = 30_000;
+const MAX_RETRIES = 6;
+
 export function useTaskSocket(): UseTaskSocketReturn {
-  // TODO: Implement this hook
+  const [status, setStatus] = useState<ConnectionStatus>('disconnected');
+  const [messageQueue, setMessageQueue] = useState<ServerMessage[]>([]);
 
-  return {
-    status: 'disconnected',
-    lastMessage: null,
-    sendMessage: () => {
-      console.warn('useTaskSocket not implemented');
-    },
-    reconnect: () => {
-      console.warn('useTaskSocket not implemented');
-    },
-  };
+  const wsRef = useRef<WebSocket | null>(null);
+  const attemptRef = useRef(0);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const mountedRef = useRef(true);
+
+  const connect = useCallback(() => {
+    if (wsRef.current) {
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+
+    setStatus('connecting');
+    const ws = new WebSocket(WS_URL);
+    wsRef.current = ws;
+
+    ws.onopen = () => {
+      if (!mountedRef.current) return;
+      attemptRef.current = 0;
+      setStatus('connected');
+    };
+
+    ws.onmessage = (event: MessageEvent) => {
+      if (!mountedRef.current) return;
+      try {
+        const message = JSON.parse(event.data as string) as ServerMessage;
+        setMessageQueue((prev) => [...prev, message]);
+      } catch {
+        console.error('[useTaskSocket] Failed to parse message');
+      }
+    };
+
+    ws.onclose = () => {
+      if (!mountedRef.current) return;
+      wsRef.current = null;
+
+      if (attemptRef.current >= MAX_RETRIES) {
+        setStatus('failed');
+        return;
+      }
+
+      setStatus('disconnected');
+      const delay = Math.min(1000 * Math.pow(2, attemptRef.current), MAX_RECONNECT_DELAY);
+      attemptRef.current += 1;
+      reconnectTimerRef.current = setTimeout(() => {
+        if (mountedRef.current) connect();
+      }, delay);
+    };
+
+    ws.onerror = () => {
+      // onclose fires after onerror; reconnection is handled there
+    };
+  }, []);
+
+  const sendMessage = useCallback((message: ClientMessage) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(message));
+    }
+  }, []);
+
+  const reconnect = useCallback(() => {
+    clearTimeout(reconnectTimerRef.current);
+    attemptRef.current = 0;
+    connect();
+  }, [connect]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    connect();
+
+    return () => {
+      mountedRef.current = false;
+      clearTimeout(reconnectTimerRef.current);
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, [connect]);
+
+  const clearMessages = useCallback(() => {
+    setMessageQueue([]);
+  }, []);
+
+  return { status, messageQueue, sendMessage, reconnect, clearMessages };
 }

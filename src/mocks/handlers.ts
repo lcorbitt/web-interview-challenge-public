@@ -2,7 +2,7 @@
  * Mock REST API Handlers using MSW
  */
 import { http, HttpResponse, delay } from 'msw';
-import type { Task, Robot, ApiError } from '../types';
+import type { ApiError } from '../types';
 import { getTaskStore } from './task-store';
 
 const taskStore = getTaskStore();
